@@ -5,7 +5,6 @@ namespace App\Services\Verification;
 use App\Models\User;
 use App\Models\VerificationCode;
 use App\Notifications\VerifyEmailOtp;
-use App\Notifications\VerifySmsOtp;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -15,21 +14,17 @@ use Throwable;
 final class VerificationCodeService
 {
     /**
-     * Issue a fresh single-use code and deliver it through the given channel.
+     * Issue a fresh single-use email code and deliver it through Gmail (mail).
      * Pass $force when the destination itself just changed.
      */
-    public function send(User $user, string $channel, bool $force = false): IssuedVerificationCode
+    public function send(User $user, bool $force = false): IssuedVerificationCode
     {
-        $this->assertSupportedChannel($channel);
-
-        $isEmail = $channel === VerificationCode::CHANNEL_EMAIL;
-        $destination = $isEmail ? $user->email : $user->phone;
+        $channel = VerificationCode::CHANNEL_EMAIL;
+        $destination = $user->email;
 
         if (blank($destination)) {
             throw ValidationException::withMessages([
-                $isEmail ? 'email' : 'phone' => $isEmail
-                    ? 'This account has no email address to verify.'
-                    : 'Add a phone number to your account before requesting an SMS code.',
+                'email' => 'This account has no email address to verify.',
             ]);
         }
 
@@ -64,7 +59,7 @@ final class VerificationCodeService
         });
 
         try {
-            $user->notify($isEmail ? new VerifyEmailOtp($code) : new VerifySmsOtp($code));
+            $user->notify(new VerifyEmailOtp($code));
         } catch (Throwable $exception) {
             // Do not leave an undelivered code blocking resends for a minute.
             $record->delete();
@@ -79,11 +74,11 @@ final class VerificationCodeService
     }
 
     /**
-     * Check the newest live code and mark the matching contact as verified.
+     * Check the newest live email code and mark the address as verified.
      */
-    public function verify(User $user, string $channel, string $code): VerificationCode
+    public function verify(User $user, string $code): VerificationCode
     {
-        $this->assertSupportedChannel($channel);
+        $channel = VerificationCode::CHANNEL_EMAIL;
 
         $record = VerificationCode::query()
             ->where('user_id', $user->id)
@@ -97,9 +92,7 @@ final class VerificationCodeService
             throw ValidationException::withMessages(['code' => 'There is no active verification code. Request a new one.']);
         }
 
-        $currentDestination = $channel === VerificationCode::CHANNEL_EMAIL ? $user->email : $user->phone;
-
-        if (! hash_equals((string) $record->destination, (string) $currentDestination)) {
+        if (! hash_equals((string) $record->destination, (string) $user->email)) {
             $record->update(['expires_at' => now()]);
 
             throw ValidationException::withMessages([
@@ -119,23 +112,12 @@ final class VerificationCodeService
 
         $record->update(['verified_at' => now()]);
 
-        if ($channel === VerificationCode::CHANNEL_EMAIL) {
-            if (! $user->hasVerifiedEmail()) {
-                $user->forceFill(['email_verified_at' => now()])->save();
+        if (! $user->hasVerifiedEmail()) {
+            $user->forceFill(['email_verified_at' => now()])->save();
 
-                event(new Verified($user));
-            }
-        } elseif (! $user->hasVerifiedPhone()) {
-            $user->forceFill(['phone_verified_at' => now()])->save();
+            event(new Verified($user));
         }
 
         return $record;
-    }
-
-    private function assertSupportedChannel(string $channel): void
-    {
-        if (! in_array($channel, [VerificationCode::CHANNEL_EMAIL, VerificationCode::CHANNEL_SMS], true)) {
-            throw ValidationException::withMessages(['channel' => 'Unsupported verification channel.']);
-        }
     }
 }

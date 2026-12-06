@@ -67,7 +67,7 @@ The main code locations are `routes/web.php`, `app/Http/Controllers`, `app/Http/
 
 Users access the app through a web browser. Laravel/PHP and the web server handle application logic; SQLite is the current local database configuration. Production database, hosting, backups, and deployment topology are not specified in this repository and remain deployment decisions.
 
-The application uses Vite with Tailwind CSS for compiled frontend assets. Account verification uses one-time codes delivered through a swappable `VerificationGateway` contract. The `http` driver posts the channel, destination, code, sender, and configured API key to a configurable endpoint; the `log` driver writes codes to a log channel for local development. A dedicated service provider wires the driver, so a provider change does not require controller changes.
+The application uses Vite with Tailwind CSS for compiled frontend assets. Account verification uses one-time email codes delivered through Laravel's configured mailer (Gmail SMTP in production); SMS verification is not used.
 
 ## 4. Decomposition Description
 
@@ -75,7 +75,7 @@ The application uses Vite with Tailwind CSS for compiled frontend assets. Accoun
 
 | Module | Current status | Present behavior | Remaining work from the SDD |
 |---|---|---|---|
-| Account management | Partial | Customer registration, login/logout, profile/phone/password editing, six-digit email/SMS verification codes, password reset, active-state protection, and customer/employee/admin roles. Admins create/update/deactivate accounts and may delete accounts without order or inventory history; self-deletion and deletion of the last active admin are blocked. | Verification is advisory, not required for shopping; audit trail, fine-grained staff permissions, and broader privacy workflows remain. |
+| Account management | Partial | Customer registration, login/logout, profile/phone/password editing, six-digit email verification codes, password reset, active-state protection, and customer/employee/admin roles. Admins create/update/deactivate accounts and may delete accounts without order or inventory history; self-deletion and deletion of the last active admin are blocked. | Verification is advisory, not required for shopping; audit trail, fine-grained staff permissions, and broader privacy workflows remain. |
 | Product catalog | Partial | Employee/admin create/list/edit/delete; optional public image, paper/mug/shirt/tarpaulin/custom categories, default and custom option variants, and per-variant pricing. Variant recipes derive current finished-unit availability from on-hand supplies; customers see availability on product details. | Advanced discovery, price-changing variant bundles, and broader product metadata remain. |
 | Service management | Partial | Employee/admin create/list/edit/delete; optional public image, starting price/visibility and stale-edit protection. Customers search/view details and add priced/quote-only services. Orders support private custom-artwork uploads. | Multi-message quote conversation, estimate/fulfillment workflow, richer service options. |
 | Cart management | Partial | Each customer has a persisted cart; add products/services, merge repeated adds, update/remove quantities, show item count, and calculate prices from current catalog records. Product cart lines carry the selected variant and variant price; cart changes validate aggregate raw-supply requirements against current stock; quote-only services show a pre-quote subtotal. Inventory is not reserved in the cart. | Cart customization/options and inventory reservation. |
@@ -87,7 +87,7 @@ The application uses Vite with Tailwind CSS for compiled frontend assets. Accoun
 
 ### 4.2 Current Key Processes
 
-**Registration:** Guest submits name, email, optional numeric phone (7-15 digits, stored as an unsigned bigint), password, and confirmation. A Form Request validates the input; registration creates an active customer account, issues email and optional SMS verification codes through the configured HTTP gateway (or log driver locally), logs it in, regenerates the session, and redirects to the customer account page. Role is not accepted from public input.
+**Registration:** Guest submits name, email, optional numeric phone (7-15 digits, stored as an unsigned bigint), password, and confirmation. A Form Request validates the input; registration creates an active customer account, issues a six-digit email verification code through the configured mailer (Gmail SMTP), logs it in, regenerates the session, and redirects to the customer account page. Role is not accepted from public input.
 
 **Login:** Guest submits email/password. The login Form Request validates credentials, applies a five-failure rate limit keyed by normalized email and IP, authenticates only active accounts, regenerates the session, and routes employees/admins to shop management and customers to their account.
 
@@ -103,7 +103,7 @@ Customers may also attach one JPG, PNG, or PDF artwork file (up to 10 MB) to the
 
 **Order tracking and administration:** Customers can list and view only their own orders. They may cancel orders in `pending`, `quote_requested`, or `quote_sent`; later statuses cannot be customer-cancelled. Admin status transitions are constrained: `pending` to `processing`/`cancelled`; `quote_requested` to `quote_sent`/`cancelled`; `quote_sent` to `cancelled`; `processing` to `completed`/`cancelled`. A customer must explicitly accept a sent quote, which records `customer_accepted_at` and moves the order to `processing`. Sending a quote requires a valid quoted total. Supplies are deducted once per order: at checkout for priced orders, and when the customer accepts the quote for quote orders. Moving a legacy order (one with no deduction recorded) into `processing` still deducts at that point, and missing stock rejects the transition. Cancelling an order, by the customer or by an admin (including from `processing`), returns the deducted supplies with `returned` movements.
 
-**Account maintenance:** Customers update their own contact details/password; changing email or phone clears that channel's verification and sends a fresh code. Registration and verification requests generate a hashed, single-use six-digit code delivered by the configured `VerificationGateway`: the `http` driver POSTs to `VERIFICATION_API_URL` with the API key in `Authorization`/`X-Api-Key` headers, while the `log` driver is available for local development. Codes expire after 10 minutes, allow five attempts, and are throttled to one request per 60 seconds per channel; the newest code supersedes earlier ones. Password reset still uses Laravel's broker. Admins create/update/deactivate accounts and may delete accounts with no order or inventory-movement history; admins cannot delete their current account or the last active administrator. Employees can manage shop operations but cannot manage accounts, reports, or order status updates. Verification prompts but does not block shopping.
+**Account maintenance:** Customers update their own contact details/password; changing email clears email verification and sends a fresh code. Registration and verification requests generate a hashed, single-use six-digit code emailed through the configured mailer (Gmail SMTP); SMS verification is not used. Codes expire after 10 minutes, allow five attempts, and are throttled to one request per 60 seconds; the newest code supersedes earlier ones. Password reset still uses Laravel's broker. Admins create/update/deactivate accounts and may delete accounts with no order or inventory-movement history; admins cannot delete their current account or the last active administrator. Employees can manage shop operations but cannot manage accounts, reports, or order status updates. Verification prompts but does not block shopping.
 
 **Payments:** Payment processing is intentionally out of scope. There is no gateway, payment record, or payment action; the storefront stops at order submission, quotation, acceptance, and fulfillment status.
 
@@ -124,7 +124,7 @@ Customers may also attach one JPG, PNG, or PDF artwork file (up to 10 MB) to the
 | Supply inventory | Suppliers, staff accounts, inventory movement ledger, product variant recipes | Internal | Partial; receipts/usage/stocktakes, low-stock thresholds, and order-time consumption and cancellation returns are tracked. |
 | Reports | Orders and product/service catalog; future inventory | Internal | Partial; current report reads order/catalog records and is admin-only. Stock reports await their source module. |
 | Account administration | Admin-only Gate and User model | Internal | Admins create/update/deactivate accounts and delete only records without order or inventory history. |
-| Verification delivery | `VerificationGateway` contract, configurable HTTP or log driver, verification code records | Internal/external | Implemented; one-time codes are posted to a configured API endpoint with an API key or written to a log channel locally. |
+| Verification delivery | Laravel mailer (Gmail SMTP), verification code records | Internal/external | Implemented; one-time email codes. SMS verification not used. |
 | Persistence | SQLite locally; SQL database abstraction | External/runtime | Laravel database connection. Production database not yet specified. |
 | Frontend build | Vite, Tailwind CSS | Build-time | Compiles CSS/JS used by Blade pages. |
 
@@ -151,7 +151,7 @@ Customers may also attach one JPG, PNG, or PDF artwork file (up to 10 MB) to the
 
 ### 6.2 External and Internal Interfaces
 
-Verification codes are delivered by a configurable HTTP endpoint when `VERIFICATION_GATEWAY=http` (the default) using `VERIFICATION_API_URL` and `VERIFICATION_API_KEY`. The `log` driver keeps local development self-contained. No payment API is called. Internal route authorization uses Laravel's `auth`, `guest`, and Gate middleware. Form Requests enforce validation/authorization, controllers use Eloquent models, and Blade templates display data.
+Verification codes are emailed through the configured mailer (`MAIL_*`, Gmail SMTP); password reset uses Laravel's broker over the same mailer. No payment API is called. Internal route authorization uses Laravel's `auth`, `guest`, and Gate middleware. Form Requests enforce validation/authorization, controllers use Eloquent models, and Blade templates display data.
 
 ## 7. Data Design
 
@@ -252,7 +252,7 @@ erDiagram
 | `order_items` | timestamps | Datetime | Order-line created/updated times. |
 | `verification_codes` | `id` | Integer primary key | Verification code identifier. |
 | `verification_codes` | `user_id` | Foreign key to `users.id`, cascade on delete | Account the code belongs to. |
-| `verification_codes` | `channel`, `destination` | Indexed string, string | `email` or `sms` and the contact the code was sent to. |
+| `verification_codes` | `channel`, `destination` | Indexed string, string | `email` and the email address the code was sent to. |
 | `verification_codes` | `code_hash`, `expires_at`, `verified_at`, `attempts` | Hash string, indexed timestamp, nullable timestamp, unsigned tinyint | Hashed one-time code, expiry, consumption time, and wrong-attempt count. |
 | `verification_codes` | timestamps | Datetime | Code created/updated times. |
 | `suppliers` | `id` | Integer primary key | Supplier identifier. |
@@ -298,7 +298,7 @@ erDiagram
 - Laravel resource routes provide the admin catalog CRUD endpoints, except `show`.
 - Product and service Form Requests own validation and require the `manage-shop` Gate.
 - Public registration uses a dedicated Form Request and never accepts role assignment from the request.
-- Email and SMS verification use hashed single-use codes with expiry, attempt limits and resend throttling; password reset uses Laravel's broker. Verification prompts but does not currently gate shopping.
+- Email verification uses hashed single-use codes with expiry, attempt limits and resend throttling; password reset uses Laravel's broker. Verification prompts but does not currently gate shopping.
 - Customer profile routes are owner-scoped; admin account management is admin-only, preserves accounts linked to order or inventory history, and protects the current/last active administrator from deletion.
 - Product/service updates compare and increment `lock_version` to reject stale forms.
 - Product/service images are MIME-validated and stored on the public disk; replaced/deleted catalog images are removed.
@@ -326,7 +326,7 @@ erDiagram
 | Requirement / capability | SDD location | Design element | Evidence | Status |
 |---|---|---|---|---|
 | Register/manage accounts and roles | 4.1 Account Management; 6 Account interfaces | Auth/profile/password controllers, admin User resource, active/role Gates | `tests/Feature/AccountManagementTest.php`; auth feature tests | Partial: audit/privacy workflow remains |
-| Email/SMS verification and password reset | 5 Dependencies; 6 Interfaces | Hashed one-time codes via configurable HTTP/log `VerificationGateway`; Laravel password broker | `tests/Feature/AccountManagementTest.php`; `tests/Feature/AccountVerificationTest.php` | Implemented; verification is not enforced for shopping |
+| Email verification and password reset | 5 Dependencies; 6 Interfaces | Hashed one-time email codes via the configured mailer; Laravel password broker | `tests/Feature/AccountManagementTest.php`; `tests/Feature/AccountVerificationTest.php` | Implemented; verification is not enforced for shopping |
 | Separate customer, employee and admin access | 4.1 Account Management | User roles and `access-customer`, `manage-shop`, `access-admin` Gates | Account and catalog feature tests | Implemented baseline permissions |
 | Add/edit/remove/view services | 4.1 Service Management | Employee/admin Service resource, image upload, optimistic lock, customer search/detail | `tests/Feature/CatalogManagementTest.php`; `tests/Feature/CustomerCatalogTest.php` | Partial: option/quote conversation remains |
 | Add/edit/remove/view products | 4.1 Cart/Inventory context; 7 Data Design | Employee/admin Product resource, category fields, default/selected variants, image upload, optimistic lock, customer search/detail | `tests/Feature/CatalogManagementTest.php`; `tests/Feature/CustomerCatalogTest.php`; `tests/Feature/ProductVariantManagementTest.php` | Partial: variant bundles, richer discovery, and set-design configuration remain |
@@ -337,7 +337,7 @@ erDiagram
 | Track raw supply stock and suppliers | 4.1 Inventory Management | Inventory items, supplier associations, movement ledger, low-stock threshold, and recipe-linked material usage | `tests/Feature/InventoryManagementTest.php`; `tests/Feature/OrderManagementTest.php` | Partial: purchase-order/cost valuation remains |
 | Track inventory and suppliers | 4.1 Inventory Management | Inventory/supplier entities and policies | No inventory/supplier model exists | Planned |
 | Generate sales/inventory reports | 4.1 Report Generation | Admin order-activity report with date filters, catalog visibility counts, and pagination | `tests/Feature/AdminReportTest.php` | Partial: stock quantities are not available |
-| SMS/email verification delivery | 5 Dependencies; 6 Interfaces | Custom verification channel, HTTP/log drivers, API-key configuration | `tests/Feature/AccountVerificationTest.php` | Implemented; log driver for local development |
+| Email verification delivery | 5 Dependencies; 6 Interfaces | Laravel `mail` channel, Gmail SMTP, verification code records | `tests/Feature/AccountVerificationTest.php` | Implemented; SMS not used |
 | Prevent conflicting concurrent service edits | 4.2 Process Description | Product/service optimistic locking | `tests/Feature/CatalogManagementTest.php` | Implemented |
 
 ## Development Roadmap
