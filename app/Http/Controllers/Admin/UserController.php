@@ -86,11 +86,6 @@ class UserController extends Controller
             $this->expireCodes($user, VerificationCode::CHANNEL_EMAIL);
         }
 
-        if ($user->isDirty('phone')) {
-            $user->phone_verified_at = null;
-            $this->expireCodes($user, VerificationCode::CHANNEL_SMS);
-        }
-
         if (! empty($data['password'])) {
             $user->password = Hash::make($data['password']);
         }

@@ -9,8 +9,6 @@ class VerificationCode extends Model
 {
     public const CHANNEL_EMAIL = 'email';
 
-    public const CHANNEL_SMS = 'sms';
-
     protected $fillable = [
         'user_id',
         'channel',

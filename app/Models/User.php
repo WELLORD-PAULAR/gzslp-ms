@@ -53,7 +53,6 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
-            'phone_verified_at' => 'datetime',
             'password' => 'hashed',
             'phone' => 'integer',
             'is_active' => 'boolean',
@@ -107,11 +106,6 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(VerificationCode::class);
     }
 
-    public function hasVerifiedPhone(): bool
-    {
-        return $this->phone_verified_at !== null;
-    }
-
     /**
      * Laravel's verification hooks call this method; deliver our one-time code
      * instead of the framework's signed link notification.
@@ -119,7 +113,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public function sendEmailVerificationNotification(): void
     {
         if (! $this->hasVerifiedEmail()) {
-            app(VerificationCodeService::class)->send($this, VerificationCode::CHANNEL_EMAIL);
+            app(VerificationCodeService::class)->send($this);
         }
     }
 }

@@ -46,12 +46,10 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/verify', [VerificationController::class, 'show'])->name('verification.notice');
-    Route::post('/verify/{channel}/send', [VerificationController::class, 'send'])
+    Route::post('/verify/send', [VerificationController::class, 'send'])
         ->middleware('throttle:6,1')
-        ->whereIn('channel', [VerificationCode::CHANNEL_EMAIL, VerificationCode::CHANNEL_SMS])
         ->name('verification.send');
-    Route::post('/verify/{channel}/verify', [VerificationController::class, 'verify'])
-        ->whereIn('channel', [VerificationCode::CHANNEL_EMAIL, VerificationCode::CHANNEL_SMS])
+    Route::post('/verify/verify', [VerificationController::class, 'verify'])
         ->name('verification.verify');
 
     Route::middleware('can:access-active-account')->group(function () {
